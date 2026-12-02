@@ -4,6 +4,8 @@ An offline low-poly free-driving game with seeded roads, a native four-wheel veh
 
 ## Play
 
+Sign in to GitHub, open the latest successful Windows x64 build, and select the ZIP under **Artifacts**. The workflow runs on pushes to `master` and can also be started from the Actions tab. [Windows x64 builds](https://github.com/momonts/endless-driving-sim/actions/workflows/windows-build.yml)
+
 Extract the Windows package and open `EndlessDriving.exe`. Keep the PCK and both DLLs beside it. **Quick Drive** starts a random world. **New Drive** selects a starting area, weather, time, traffic, assists, transmission, and optional seed. **Settings** controls display, sound, vegetation, and each mirror. Game and device preferences use Godot's `user://` location. Every drive creates a new session.
 
 | Control | Default |

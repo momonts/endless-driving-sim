@@ -1,3 +1,4 @@
+param([string]$LicenseDestination = '')
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path "$PSScriptRoot/..").Path
 $Version = '3.4.22'
@@ -10,6 +11,7 @@ try {
     if ((Get-FileHash -Algorithm SHA256 $Archive).Hash -ne $Hash) { throw "SDL3 archive checksum mismatch" }
     Expand-Archive $Archive -DestinationPath "$Work/sdl"
     Copy-Item "$Work/sdl/SDL3.dll" "$Root/game/native/SDL3.dll" -Force
+    if ($LicenseDestination) { Copy-Item "$Work/sdl/LICENSE.txt" $LicenseDestination -Force }
 } finally {
     Remove-Item -Recurse -Force $Work
 }

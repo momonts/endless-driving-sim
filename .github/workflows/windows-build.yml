@@ -1,0 +1,124 @@
+name: Windows x64 build
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 35
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install Godot 4.7.2 and Windows export templates
+        shell: pwsh
+        run: |
+          $Version = '4.7.2'
+          $Base = "https://github.com/godotengine/godot-builds/releases/download/$Version-stable"
+          $Tools = Join-Path $env:RUNNER_TEMP 'driving-godot'
+          New-Item -ItemType Directory -Force $Tools | Out-Null
+
+          function Get-GodotArchive([string]$Name, [string]$Sha256) {
+              $File = Join-Path $Tools $Name
+              curl.exe --fail --silent --show-error --location --connect-timeout 30 --retry 3 --output $File "$Base/$Name"
+              if ($LASTEXITCODE -ne 0) { throw "Could not download $Name ($LASTEXITCODE)" }
+              if ((Get-FileHash -Algorithm SHA256 $File).Hash -ne $Sha256) { throw "Checksum mismatch for $Name" }
+              return $File
+          }
+
+          $Editor = Get-GodotArchive "Godot_v$Version-stable_win64.exe.zip" '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953'
+          Expand-Archive -LiteralPath $Editor -DestinationPath $Tools
+          $Godot = Join-Path $Tools "Godot_v$Version-stable_win64_console.exe"
+          & $Godot --version
+          if ($LASTEXITCODE -ne 0) { throw "Godot could not start ($LASTEXITCODE)" }
+
+          $Templates = Get-GodotArchive "Godot_v$Version-stable_export_templates.tpz" 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011'
+          $Dest = Join-Path $env:APPDATA "Godot/export_templates/$Version.stable"
+          New-Item -ItemType Directory -Force $Dest | Out-Null
+          $Zip = [IO.Compression.ZipFile]::OpenRead($Templates)
+          try {
+              foreach ($File in @('windows_debug_x86_64.exe', 'windows_release_x86_64.exe')) {
+                  $Entry = $Zip.GetEntry("templates/$File")
+                  if ($null -eq $Entry) { throw "Missing export template $File" }
+                  [IO.Compression.ZipFileExtensions]::ExtractToFile($Entry, (Join-Path $Dest $File), $true)
+              }
+          } finally {
+              $Zip.Dispose()
+          }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "DRIVING_GODOT=$Godot"
+
+      - name: Prepare the pinned Rust toolchain
+        shell: pwsh
+        working-directory: native
+        run: rustup target add x86_64-pc-windows-msvc
+
+      - name: Test on Windows x64
+        shell: pwsh
+        run: ./scripts/test.ps1 -Godot $env:DRIVING_GODOT
+
+      - name: Export and package the game
+        shell: pwsh
+        run: |
+          $Stage = Join-Path $env:RUNNER_TEMP 'endless-driving-package'
+          New-Item -ItemType Directory $Stage | Out-Null
+          ./scripts/install-sdl.ps1 -LicenseDestination (Join-Path $Stage 'SDL3-LICENSE.txt')
+          ./scripts/export.ps1 -Godot $env:DRIVING_GODOT -OutputDirectory $Stage
+
+          $Log = Join-Path $env:RUNNER_TEMP 'endless-driving-smoke.log'
+          $Executable = Join-Path $Stage 'EndlessDriving.exe'
+          $Game = Start-Process -FilePath $Executable -WorkingDirectory $Stage -PassThru -ArgumentList @(
+              '--headless', '--log-file', "`"$Log`"", '--',
+              '--automated', '--benchmark', '--scenario=city-30', '--warmup=0', '--seconds=2'
+          )
+          if (-not $Game.WaitForExit(45000)) {
+              $Game.Kill()
+              throw 'The exported game timed out during the Windows smoke test.'
+          }
+          $SmokeLog = @(Get-Content -LiteralPath $Log)
+          $SmokeLog | ForEach-Object { Write-Host $_ }
+          if ($Game.ExitCode -ne 0 -or ($SmokeLog | Select-String 'SCRIPT ERROR:|^ERROR:|^USER ERROR:')) {
+              throw "The exported game failed its Windows smoke test ($($Game.ExitCode))."
+          }
+          $Report = $SmokeLog | Where-Object { $_.StartsWith('{') } | Select-Object -Last 1 | ConvertFrom-Json
+          if ($Report.scenario -ne 'city-30' -or $Report.simulation_seconds -le 0 -or $Report.peak_tiles -lt 1) {
+              throw 'The exported game did not complete a driving session.'
+          }
+
+          Copy-Item docs/windows-candidate.txt (Join-Path $Stage 'README.txt')
+          Copy-Item docs/asset-licenses.md (Join-Path $Stage 'ASSET-LICENSES.md')
+          Copy-Item docs/testing/wheel.md (Join-Path $Stage 'WHEEL-VALIDATION.md')
+          $Engine = 'https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable'
+          Invoke-WebRequest "$Engine/LICENSE.txt" -OutFile (Join-Path $Stage 'GODOT-LICENSE.txt')
+          Invoke-WebRequest "$Engine/COPYRIGHT.txt" -OutFile (Join-Path $Stage 'GODOT-COPYRIGHT.txt')
+          @('EndlessDriving.exe', 'EndlessDriving.pck', 'endless_driving.dll', 'SDL3.dll') | ForEach-Object {
+              $Hash = (Get-FileHash -Algorithm SHA256 (Join-Path $Stage $_)).Hash.ToLowerInvariant()
+              "$Hash  $_"
+          } | Set-Content -LiteralPath (Join-Path $Stage 'SHA256SUMS.txt') -Encoding ascii
+
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path (Join-Path $Stage '*') -DestinationPath dist/EndlessDriving-Windows-x64.zip
+
+      - name: Upload Windows x64 ZIP
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: dist/EndlessDriving-Windows-x64.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Add download link to the run summary
+        shell: pwsh
+        env:
+          DRIVING_ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "[Download Endless Driving Simulator for Windows x64]($env:DRIVING_ARTIFACT_URL)"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'Extract the ZIP and launch `EndlessDriving.exe` from the extracted folder.'
