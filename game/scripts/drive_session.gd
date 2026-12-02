@@ -101,7 +101,8 @@ func tune_wheel() -> void:
 	car.simulation.tune_feedback(hardware.gain, hardware.cap, hardware.rotation, hardware.invert_force)
 
 func park() -> void:
-	hardware.disarm()
+	hardware.suspend_feedback()
+	tune_wheel()
 	car.controls = DriveInput.parking()
 	neutral_required = true
 	driver.steering = 0.0
@@ -115,7 +116,7 @@ func stop() -> void:
 	set_process(false)
 
 func recover() -> void:
-	hardware.disarm()
+	hardware.suspend_feedback()
 	var destination: Variant = world.recovery(car)
 	if destination is Transform3D:
 		neutral_required = true
@@ -137,40 +138,38 @@ func _physics_process(delta: float) -> void:
 	traffic.wetness = weather.wetness
 	traffic.darkness = 1.0 - weather.daylight
 	traffic.update_for(delta, car, shift)
-	hardware.poll()
-	var wheel_in_use := hardware.captures_controller()
-	var sample := hardware.merge(driver.sample(delta, car.gear, automatic, assist, ignition, wheel_in_use), car.gear)
+	var sample := hardware.merge(driver.sample(delta, car.gear, automatic, assist, ignition), car.gear)
 	if neutral_required and sample[1] < 0.05 and sample[4] < 0.05:
 		neutral_required = false
 	if hardware.events.has("pause"):
 		pause_requested.emit()
 		return
-	if pressed("recover", wheel_in_use):
+	if pressed("recover"):
 		recover()
 	if not world.safe:
 		park()
 		message = "Road data interrupted. Use Recover to return to a loaded road."
 		return
-	if pressed("force_off", wheel_in_use):
+	if pressed("force_off"):
 		hardware.disarm()
-	if pressed("ignition", wheel_in_use):
+	if pressed("ignition"):
 		ignition = not ignition
 		if not ignition:
 			hardware.disarm()
-	if pressed("lamp", wheel_in_use):
+	if pressed("lamp"):
 		lamp_mode = (lamp_mode + 1) % 3
-	if pressed("wipers", wheel_in_use):
+	if pressed("wipers"):
 		wipers = not wipers
-	if pressed("left_indicator", wheel_in_use):
+	if pressed("left_indicator"):
 		signal_lamps = 0 if signal_lamps == -1 else -1
-	if pressed("right_indicator", wheel_in_use):
+	if pressed("right_indicator"):
 		signal_lamps = 0 if signal_lamps == 1 else 1
-	if pressed("hazards", wheel_in_use):
+	if pressed("hazards"):
 		signal_lamps = 0 if signal_lamps == 2 else 2
-	if pressed("camera", wheel_in_use):
+	if pressed("camera"):
 		cockpit = not cockpit
 		camera_step(1.0)
-	if pressed("debug", wheel_in_use):
+	if pressed("debug"):
 		debugging = not debugging
 	car.controls = DriveInput.parking() if neutral_required or car.recovery != null else sample
 	if test_input.is_valid():
@@ -182,8 +181,8 @@ func _physics_process(delta: float) -> void:
 	if ignition and not neutral_required and car.recovery == null:
 		hardware.play(car.force_command)
 
-func pressed(action: String, keyboard_only: bool) -> bool:
-	return driver.just_pressed(action, keyboard_only) or hardware.events.has(action)
+func pressed(action: String) -> bool:
+	return Input.is_action_just_pressed(action) or hardware.events.has(action)
 
 func _process(delta: float) -> void:
 	if car == null:
@@ -202,7 +201,7 @@ func _process(delta: float) -> void:
 	cabin.update_view(pose, delta, cockpit, absf(car.heading_speed) * 3.6, car.rpm, car.gear,
 		car.controls[0], hardware.rotation, dashboard, wipers, weather.elapsed, weather.moisture)
 	audio.update_mix(car.rpm, absf(car.heading_speed), car.controls[1], car.slip[0], weather.moisture,
-		driver.strength("horn", hardware.captures_controller()) > 0.0 or hardware.flags.get("Horn", false))
+		Input.get_action_strength("horn") > 0.0 or hardware.flags.get("Horn", false))
 
 func camera_step(weight: float) -> void:
 	var pose := car.get_global_transform_interpolated()

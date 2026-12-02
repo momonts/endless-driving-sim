@@ -18,7 +18,7 @@ Extract the Windows package and open `EndlessDriving.exe`. Keep the PCK and both
 | Ignition, horn, wipers | I, J, K |
 | Wheel setup, force off, diagnostics | F2, F8, F3 |
 
-A standard controller uses the left stick and triggers, shoulders for shifting, and Start to pause. The Controls menu supports rebinding keyboard keys and controller buttons. For pedals, steering, shifters or hats, open **Wheel and pedals**. Force output starts off and requires calibration, an explicit device verification and an arm action for the drive. Use the [wheel validation procedure](docs/testing/wheel.md) for physical tests.
+Recognized standard gamepads have built-in bindings. For a wheel, pedals or shifter, open **Wheel and pedals** with F2. Each control starts unassigned. Choose **Bind** for each action and follow the prompts to move and calibrate it. With steering bound, park and choose **Enable force feedback** on the **Force feedback** tab. Press F8 to turn it off. [Wheel setup and validation](docs/testing/wheel.md)
 
 ## Development
 

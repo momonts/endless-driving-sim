@@ -1,11 +1,15 @@
 // SDL handles live on the Godot main thread. The library outlives its functions and handles.
-use crate::feedback::ForceOutput;
+use crate::feedback::{ForceOutput, PULSE_MS};
 use libloading::Library;
 use sdl3_sys::{
     guid::SDL_GUID,
     haptic::*,
+    hints::{
+        SDL_HINT_JOYSTICK_DIRECTINPUT, SDL_HINT_JOYSTICK_GAMEINPUT,
+        SDL_HINT_JOYSTICK_GAMEINPUT_RAW, SDL_HINT_OVERRIDE, SDL_HintPriority,
+    },
     init::{SDL_INIT_HAPTIC, SDL_INIT_JOYSTICK, SDL_InitFlags},
-    joystick::{SDL_Joystick, SDL_JoystickID},
+    joystick::{SDL_JOYSTICK_TYPE_GAMEPAD, SDL_Joystick, SDL_JoystickID, SDL_JoystickType},
 };
 use std::{
     ffi::{CStr, c_char, c_void},
@@ -38,6 +42,7 @@ macro_rules! sdl_api {
 sdl_api! {
     version: SDL_GetVersion() -> i32,
     error: SDL_GetError() -> *const c_char,
+    set_hint: SDL_SetHintWithPriority(*const c_char, *const c_char, SDL_HintPriority) -> bool,
     init: SDL_InitSubSystem(SDL_InitFlags) -> bool,
     quit: SDL_QuitSubSystem(SDL_InitFlags),
     free: SDL_free(*mut c_void),
@@ -50,12 +55,14 @@ sdl_api! {
     name: SDL_GetJoystickName(*mut SDL_Joystick) -> *const c_char,
     serial: SDL_GetJoystickSerial(*mut SDL_Joystick) -> *const c_char,
     guid: SDL_GetJoystickGUID(*mut SDL_Joystick) -> SDL_GUID,
+    joystick_type: SDL_GetJoystickType(*mut SDL_Joystick) -> SDL_JoystickType,
     num_axes: SDL_GetNumJoystickAxes(*mut SDL_Joystick) -> i32,
     num_buttons: SDL_GetNumJoystickButtons(*mut SDL_Joystick) -> i32,
     num_hats: SDL_GetNumJoystickHats(*mut SDL_Joystick) -> i32,
     axis: SDL_GetJoystickAxis(*mut SDL_Joystick, i32) -> i16,
     button: SDL_GetJoystickButton(*mut SDL_Joystick, i32) -> bool,
     hat: SDL_GetJoystickHat(*mut SDL_Joystick, i32) -> u8,
+    is_haptic: SDL_IsJoystickHaptic(*mut SDL_Joystick) -> bool,
     haptic_open: SDL_OpenHapticFromJoystick(*mut SDL_Joystick) -> *mut SDL_Haptic,
     haptic_close: SDL_CloseHaptic(*mut SDL_Haptic),
     features: SDL_GetHapticFeatures(*mut SDL_Haptic) -> u32,
@@ -73,8 +80,11 @@ const FLAGS: SDL_InitFlags = SDL_InitFlags(SDL_INIT_JOYSTICK.0 | SDL_INIT_HAPTIC
 pub struct Sample {
     pub id: u32,
     pub key: String,
+    pub guid: String,
     pub name: String,
+    pub gamepad: bool,
     pub constant: bool,
+    pub haptic_status: String,
     pub axes: Vec<f32>,
     pub buttons: Vec<i32>,
     pub hats: Vec<i32>,
@@ -84,18 +94,26 @@ struct Device {
     id: SDL_JoystickID,
     stick: *mut SDL_Joystick,
     key: String,
+    guid: String,
     name: String,
+    gamepad: bool,
     haptic: *mut SDL_Haptic,
     constant: bool,
+    haptic_status: String,
     axes: i32,
     buttons: i32,
     hats: i32,
 }
 
+struct ActiveEffect {
+    id: SDL_HapticEffectID,
+    pulse: Pulse,
+}
+
 pub struct Sdl {
     devices: Vec<Device>,
     selected: Option<u32>,
-    effect: Option<SDL_HapticEffectID>,
+    effect: Option<ActiveEffect>,
     api: Api,
 }
 
@@ -109,6 +127,25 @@ impl Sdl {
             let version = (api.version)();
             if version != 3_004_022 {
                 return Err(format!("SDL3 runtime build {version}; expected 3004022."));
+            }
+            if cfg!(target_os = "windows") {
+                // SDL's GameInput joystick path can claim a wheel before DirectInput,
+                // but this SDL release provides no GameInput haptic backend.
+                (api.set_hint)(
+                    SDL_HINT_JOYSTICK_GAMEINPUT,
+                    c"0".as_ptr(),
+                    SDL_HINT_OVERRIDE,
+                );
+                (api.set_hint)(
+                    SDL_HINT_JOYSTICK_GAMEINPUT_RAW,
+                    c"0".as_ptr(),
+                    SDL_HINT_OVERRIDE,
+                );
+                (api.set_hint)(
+                    SDL_HINT_JOYSTICK_DIRECTINPUT,
+                    c"1".as_ptr(),
+                    SDL_HINT_OVERRIDE,
+                );
             }
             if !(api.init)(FLAGS) {
                 return Err(format!(
@@ -153,25 +190,29 @@ impl Sdl {
                         continue;
                     }
                     let name = text((self.api.name)(stick));
-                    let guid = (self.api.guid)(stick);
-                    let mut key: String =
-                        guid.data.iter().map(|byte| format!("{byte:02x}")).collect();
+                    let raw_guid = (self.api.guid)(stick);
+                    let guid: String = raw_guid
+                        .data
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect();
+                    let mut key = guid.clone();
                     let serial = text((self.api.serial)(stick));
                     if !serial.is_empty() {
                         key.push(':');
                         key.push_str(&serial);
                     }
-                    let haptic = (self.api.haptic_open)(stick);
-                    let constant = !haptic.is_null()
-                        && (self.api.features)(haptic) & u32::from(SDL_HAPTIC_CONSTANT.0) != 0
-                        && (self.api.supported)(haptic, &constant_effect(0.0, 75));
+                    let (haptic, haptic_status) = self.open_haptic(stick);
                     self.devices.push(Device {
                         id,
                         stick,
                         key,
+                        guid,
                         name,
+                        gamepad: (self.api.joystick_type)(stick) == SDL_JOYSTICK_TYPE_GAMEPAD,
                         haptic,
-                        constant,
+                        constant: !haptic.is_null(),
+                        haptic_status,
                         axes: (self.api.num_axes)(stick).clamp(0, 64),
                         buttons: (self.api.num_buttons)(stick).clamp(0, 256),
                         hats: (self.api.num_hats)(stick).clamp(0, 16),
@@ -184,6 +225,39 @@ impl Sdl {
         unplugged
     }
 
+    fn open_haptic(&self, stick: *mut SDL_Joystick) -> (*mut SDL_Haptic, String) {
+        let none = std::ptr::null_mut();
+        unsafe {
+            if !(self.api.is_haptic)(stick) {
+                return (
+                    none,
+                    "SDL3 reports no directional haptic device for this input".into(),
+                );
+            }
+            let haptic = (self.api.haptic_open)(stick);
+            if haptic.is_null() {
+                return (
+                    none,
+                    format!(
+                        "SDL3 could not open force feedback: {}",
+                        text((self.api.error)())
+                    ),
+                );
+            }
+            let pulse = Pulse::new(0.0, PULSE_MS);
+            if (self.api.features)(haptic) & u32::from(SDL_HAPTIC_CONSTANT.0) == 0
+                || !(self.api.supported)(haptic, &pulse.effect())
+            {
+                (self.api.haptic_close)(haptic);
+                return (
+                    none,
+                    "The haptic device does not report constant-force support".into(),
+                );
+            }
+            (haptic, "Steering-axis constant force available".into())
+        }
+    }
+
     pub fn samples(&self) -> Vec<Sample> {
         self.devices
             .iter()
@@ -191,8 +265,11 @@ impl Sdl {
                 Sample {
                     id: device.id.0,
                     key: device.key.clone(),
+                    guid: device.guid.clone(),
                     name: device.name.clone(),
+                    gamepad: device.gamepad,
                     constant: device.constant,
+                    haptic_status: device.haptic_status.clone(),
                     axes: (0..device.axes)
                         .map(|axis| {
                             let raw = (self.api.axis)(device.stick, axis);
@@ -210,14 +287,19 @@ impl Sdl {
             .collect()
     }
 
-    pub fn select(&mut self, id: u32) -> bool {
+    pub fn select(&mut self, id: u32) -> Result<(), String> {
         self.stop();
-        self.selected = self
+        self.selected = None;
+        let device = self
             .devices
             .iter()
-            .find(|d| d.id.0 == id && d.constant)
-            .map(|d| d.id.0);
-        self.selected.is_some()
+            .find(|device| device.id.0 == id)
+            .ok_or("The selected force feedback device is disconnected")?;
+        if !device.constant {
+            return Err(device.haptic_status.clone());
+        }
+        self.selected = Some(id);
+        Ok(())
     }
 
     fn active_handle(&self) -> Option<*mut SDL_Haptic> {
@@ -243,25 +325,30 @@ impl ForceOutput for Sdl {
         let haptic = self
             .active_handle()
             .ok_or("Directional force device is missing.")?;
-        let pulse = constant_effect(force, duration_ms);
+        let pulse = Pulse::new(force, duration_ms);
         unsafe {
-            let effect = if let Some(effect) = self.effect {
-                if !(self.api.update_effect)(haptic, effect, &pulse) {
-                    return Err(format!(
-                        "SDL3 could not update the force: {}",
-                        text((self.api.error)())
-                    ));
+            let effect = if let Some(active) = &mut self.effect {
+                // DirectInput requests all effect parameters if an SDL update
+                // changes none. Refresh equal pulses by starting them again.
+                if active.pulse != pulse {
+                    if !(self.api.update_effect)(haptic, active.id, &pulse.effect()) {
+                        return Err(format!(
+                            "SDL3 could not update the force: {}",
+                            text((self.api.error)())
+                        ));
+                    }
+                    active.pulse = pulse;
                 }
-                effect
+                active.id
             } else {
-                let id = (self.api.create)(haptic, &pulse);
+                let id = (self.api.create)(haptic, &pulse.effect());
                 if id.0 < 0 {
                     return Err(format!(
                         "SDL3 could not create the force: {}",
                         text((self.api.error)())
                     ));
                 }
-                self.effect = Some(id);
+                self.effect = Some(ActiveEffect { id, pulse });
                 id
             };
             // Updating the effect alone does not renew its duration. Run explicitly once.
@@ -279,10 +366,10 @@ impl ForceOutput for Sdl {
         let effect = self.effect.take();
         if let (Some(haptic), Some(effect)) = (self.active_handle(), effect) {
             unsafe {
-                if !(self.api.stop)(haptic, effect) {
+                if !(self.api.stop)(haptic, effect.id) {
                     (self.api.stop_all)(haptic);
                 }
-                (self.api.destroy)(haptic, effect);
+                (self.api.destroy)(haptic, effect.id);
             }
         }
     }
@@ -298,20 +385,35 @@ impl Drop for Sdl {
     }
 }
 
-fn constant_effect(force: f32, duration_ms: u32) -> SDL_HapticEffect {
-    // Initialize the entire union before handing it to the C driver.
-    let mut effect: SDL_HapticEffect = unsafe { std::mem::zeroed() };
-    effect.constant = SDL_HapticConstant {
-        r#type: SDL_HAPTIC_CONSTANT,
-        direction: SDL_HapticDirection {
-            r#type: SDL_HAPTIC_CARTESIAN,
-            dir: [1, 0, 0],
-        },
-        level: (force * f32::from(i16::MAX)).round() as i16,
-        length: duration_ms,
-        ..Default::default()
-    };
-    effect
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Pulse {
+    level: i16,
+    duration_ms: u32,
+}
+
+impl Pulse {
+    fn new(force: f32, duration_ms: u32) -> Self {
+        Self {
+            level: (force * f32::from(i16::MAX)).round() as i16,
+            duration_ms,
+        }
+    }
+
+    fn effect(self) -> SDL_HapticEffect {
+        // Initialize the entire union before handing it to the C driver.
+        let mut effect: SDL_HapticEffect = unsafe { std::mem::zeroed() };
+        effect.constant = SDL_HapticConstant {
+            r#type: SDL_HAPTIC_CONSTANT,
+            direction: SDL_HapticDirection {
+                r#type: SDL_HAPTIC_STEERING_AXIS,
+                dir: [0, 0, 0],
+            },
+            level: self.level,
+            length: self.duration_ms,
+            ..Default::default()
+        };
+        effect
+    }
 }
 
 unsafe fn text(value: *const c_char) -> String {
@@ -321,4 +423,22 @@ unsafe fn text(value: *const c_char) -> String {
     unsafe { CStr::from_ptr(value) }
         .to_string_lossy()
         .into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pulse_uses_the_steering_axis_with_signed_finite_duration_force() {
+        for force in [-0.125, 0.125] {
+            let pulse = Pulse::new(force, PULSE_MS);
+            let effect = unsafe { pulse.effect().constant };
+            assert!(effect.r#type == SDL_HAPTIC_CONSTANT);
+            assert!(effect.direction.r#type == SDL_HAPTIC_STEERING_AXIS);
+            assert_eq!(effect.level, if force < 0.0 { -4096 } else { 4096 });
+            assert_eq!(effect.length, PULSE_MS);
+        }
+        assert!(Pulse::new(0.125, PULSE_MS) == Pulse::new(0.125001, PULSE_MS));
+    }
 }

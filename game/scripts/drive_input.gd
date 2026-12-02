@@ -20,9 +20,8 @@ const JOY_BUTTONS := {
 }
 
 var steering := 0.0
-var held_keys: Dictionary = {}
 
-static func install(remapped: Dictionary = {}, buttons: Dictionary = {}) -> void:
+static func install(remapped: Dictionary = {}, buttons: Dictionary = {}, gamepads := PackedInt32Array()) -> void:
 	for name: String in KEYS:
 		if not InputMap.has_action(name):
 			InputMap.add_action(name, 0.08)
@@ -31,55 +30,43 @@ static func install(remapped: Dictionary = {}, buttons: Dictionary = {}) -> void
 			var key_event := InputEventKey.new()
 			key_event.physical_keycode = key
 			InputMap.action_add_event(name, key_event)
-		if buttons.has(name) or JOY_BUTTONS.has(name):
-			var button := InputEventJoypadButton.new()
-			button.button_index = buttons.get(name, JOY_BUTTONS.get(name, JOY_BUTTON_INVALID))
-			InputMap.action_add_event(name, button)
-	axis("steer_left", JOY_AXIS_LEFT_X, -1.0)
-	axis("steer_right", JOY_AXIS_LEFT_X, 1.0)
-	axis("accelerate", JOY_AXIS_TRIGGER_RIGHT, 1.0)
-	axis("brake", JOY_AXIS_TRIGGER_LEFT, 1.0)
+		for device in gamepads:
+			if buttons.has(name) or JOY_BUTTONS.has(name):
+				var button := InputEventJoypadButton.new()
+				button.device = device
+				button.button_index = buttons.get(name, JOY_BUTTONS.get(name, JOY_BUTTON_INVALID))
+				InputMap.action_add_event(name, button)
+	for device in gamepads:
+		axis("steer_left", JOY_AXIS_LEFT_X, -1.0, device)
+		axis("steer_right", JOY_AXIS_LEFT_X, 1.0, device)
+		axis("accelerate", JOY_AXIS_TRIGGER_RIGHT, 1.0, device)
+		axis("brake", JOY_AXIS_TRIGGER_LEFT, 1.0, device)
 
-static func axis(action: String, index: int, value: float) -> void:
+static func axis(action: String, index: int, value: float, device: int) -> void:
 	var event := InputEventJoypadMotion.new()
+	event.device = device
 	event.axis = index
 	event.axis_value = value
 	InputMap.action_add_event(action, event)
 
-func sample(delta: float, gear: int, automatic: bool, assist: bool, ignition: bool, keyboard_only := false) -> PackedFloat32Array:
-	var target := strength("steer_right", keyboard_only) - strength("steer_left", keyboard_only)
+func sample(delta: float, gear: int, automatic: bool, assist: bool, ignition: bool) -> PackedFloat32Array:
+	var target := Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left")
 	steering = move_toward(steering, target, delta * (5.5 if absf(target) < absf(steering) else 2.6))
 	var request := NO_SHIFT
-	if just_pressed("reverse", keyboard_only):
+	if Input.is_action_just_pressed("reverse"):
 		request = -1
-	elif just_pressed("neutral", keyboard_only):
+	elif Input.is_action_just_pressed("neutral"):
 		request = 0
-	elif just_pressed("forward", keyboard_only):
+	elif Input.is_action_just_pressed("forward"):
 		request = 1
 	elif not automatic:
-		if just_pressed("gear_up", keyboard_only):
+		if Input.is_action_just_pressed("gear_up"):
 			request = mini(gear + 1, 5)
-		elif just_pressed("gear_down", keyboard_only):
+		elif Input.is_action_just_pressed("gear_down"):
 			request = maxi(gear - 1, 0)
-	return PackedFloat32Array([steering, strength("accelerate", keyboard_only), strength("brake", keyboard_only),
-		strength("clutch", keyboard_only), strength("handbrake", keyboard_only),
+	return PackedFloat32Array([steering, Input.get_action_strength("accelerate"), Input.get_action_strength("brake"),
+		Input.get_action_strength("clutch"), Input.get_action_strength("handbrake"),
 		request, float(automatic), float(assist), float(ignition)])
-
-func strength(action: String, keyboard_only: bool) -> float:
-	if not keyboard_only:
-		return Input.get_action_strength(action)
-	for event in InputMap.action_get_events(action):
-		if event is InputEventKey and Input.is_physical_key_pressed(event.physical_keycode):
-			return 1.0
-	return 0.0
-
-func just_pressed(action: String, keyboard_only: bool) -> bool:
-	if not keyboard_only:
-		return Input.is_action_just_pressed(action)
-	var pressed := strength(action, true) > 0.5
-	var edge: bool = pressed and not held_keys.get(action, false)
-	held_keys[action] = pressed
-	return edge
 
 static func parking() -> PackedFloat32Array:
 	return PackedFloat32Array([0, 0, 1, 1, 1, NO_SHIFT, 1, 1, 1])

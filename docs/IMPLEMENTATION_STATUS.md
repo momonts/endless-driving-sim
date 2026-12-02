@@ -28,6 +28,12 @@ Base revision `84b9d6285c1eb61650ac5119f8a058cfea4bb6c8`. The current workspace 
 - Trace requirement acceptance through [A01–A17](testing/acceptance.md). Scope still needing wider evidence includes render-rate handling, dense congestion and merges, high-speed collision response, audio listening and visual night visibility.
 - There is no real wheel or target Windows system attached. Use the low-force [reference procedure](testing/wheel.md) only with explicit consent. The reference wheel, graphical play on the target PC and two-hour target endurance remain blocked.
 
+## Wheel input follow-up
+
+- Windows SDL favors DirectInput over the GameInput joystick paths, sends bounded steering-axis effects, and reports per-device haptic availability. A mapped wheel requires explicit enable. Pausing suspends output and a disconnect or fault requires re-enabling it.
+- The bindings panel starts racing hardware unassigned and captures each axis, button or hat individually. Previously saved manual assignments can be cleared individually or together. Automatic gamepad defaults apply only to separately identified standard gamepads.
+- Automated fixtures cover manual capture, input isolation, fresh-sample rearming and disconnect or backend error handling. Steering force and driver timing on the MOZA R3 still require physical validation.
+
 ## Resume
 
 Activate the Cloud toolchain with `source /workspace/.endless-driving-tools/activate.sh`, then run `./scripts/test.sh` from the checkout. Read the acceptance evidence and the current package manifest before making changes. Continue M11/M12 with the missing target validation and its resulting fixes. In Cloud, expand congestion and driving coverage and profile any remaining script or renderer bottlenecks. Keep tested conditions and external gates explicit.

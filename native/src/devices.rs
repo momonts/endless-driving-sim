@@ -57,8 +57,14 @@ impl DrivingDevices {
             let mut entry = VarDictionary::new();
             entry.set("id", sample.id);
             entry.set("key", &GString::from(&sample.key).to_variant());
+            entry.set("guid", &GString::from(&sample.guid).to_variant());
             entry.set("name", &GString::from(&sample.name).to_variant());
+            entry.set("gamepad", sample.gamepad);
             entry.set("constant", sample.constant);
+            entry.set(
+                "haptic_status",
+                &GString::from(&sample.haptic_status).to_variant(),
+            );
             entry.set(
                 "axes",
                 &PackedFloat32Array::from(sample.axes.as_slice()).to_variant(),
@@ -87,8 +93,8 @@ impl DrivingDevices {
             return false;
         };
         self.watchdog.disarm(sdl);
-        if !sdl.select(device) {
-            self.status = "Directional force unavailable on this device".into();
+        if let Err(error) = sdl.select(device) {
+            self.status = error;
             return false;
         }
         self.watchdog.arm(Instant::now());

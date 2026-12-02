@@ -18,6 +18,7 @@ var picture: TextureRect
 var scene_menu: UI
 var hud: HUD
 var hardware := WheelInput.new()
+var gamepads := PackedInt32Array()
 var drive: Drive
 var background: Node3D
 var calibration: WheelPanel
@@ -57,7 +58,7 @@ func _ready() -> void:
 	get_window().size_changed.connect(resize_view)
 	get_window().focus_exited.connect(lose_focus)
 	get_window().focus_entered.connect(func() -> void: window_focused = true)
-	DriveInput.install(settings.controls, settings.buttons)
+	DriveInput.install(settings.controls, settings.buttons, gamepads)
 	if not ClassDB.can_instantiate("DrivingNative") or not ClassDB.can_instantiate("DrivingWorld"):
 		banner.text = "Native simulation unavailable. Build the shared library before launching."
 		scene_menu.hide()
@@ -134,7 +135,7 @@ func start_drive(options: Dictionary) -> void:
 		random.randomize()
 		config.seed = (int(random.randi()) << 32) | int(random.randi())
 	remove_background()
-	hardware.disarm()
+	hardware.suspend_feedback()
 	drive = Drive.new()
 	viewport.add_child(drive)
 	if not drive.begin(config, settings, hardware):
@@ -183,7 +184,7 @@ func end_drive() -> void:
 
 func lose_focus() -> void:
 	window_focused = false
-	hardware.disarm()
+	hardware.suspend_feedback()
 	if drive != null and not automated:
 		pause_drive()
 
@@ -212,12 +213,11 @@ func go_back() -> void:
 func open_wheel() -> void:
 	if is_instance_valid(calibration):
 		return
-	hardware.disarm()
+	hardware.suspend_feedback()
 	if drive != null:
 		pause_drive()
 	calibration = WheelPanel.new()
 	calibration.profile = hardware
-	calibration.allow_arm = drive != null
 	calibration.position = Vector2(62, 62)
 	calibration.theme = UI.make_theme()
 	calibration.add_theme_stylebox_override("panel", UI.block(UI.PANEL, 9, 10))
@@ -225,12 +225,19 @@ func open_wheel() -> void:
 	calibration.finished.connect(close_wheel)
 	scene_menu.hide()
 
-func close_wheel(arm: bool) -> void:
+func close_wheel(enable: bool) -> void:
+	hardware.suspend_feedback()
+	if enable:
+		if not window_focused or (drive != null and (absf(drive.car.heading_speed) >= 0.3 or not drive.ignition)):
+			hardware.notice = "Stop the car with the ignition on before enabling force feedback."
+			return
+		if not hardware.request_feedback():
+			return
 	calibration.queue_free()
 	calibration = null
 	if drive != null:
 		drive.tune_wheel()
-		if arm and window_focused and absf(drive.car.heading_speed) < 0.3 and drive.ignition and hardware.arm_game():
+		if enable:
 			resume()
 			return
 	if open_from == "settings":
@@ -238,9 +245,22 @@ func close_wheel(arm: bool) -> void:
 	else:
 		go_back()
 
+func _physics_process(_delta: float) -> void:
+	if calibration != null:
+		return
+	hardware.poll()
+	var connected := PackedInt32Array()
+	for id in Input.get_connected_joypads():
+		var raw_name: String = Input.get_joy_info(id).get("raw_name", Input.get_joy_name(id))
+		if Input.is_joy_known(id) and hardware.allows_gamepad(Input.get_joy_guid(id), raw_name):
+			connected.append(id)
+	if gamepads != connected:
+		gamepads = connected
+		DriveInput.install(settings.controls, settings.buttons, gamepads)
+
 func save_preferences(updated: Dictionary) -> void:
 	settings = Prefs.normalize(updated)
-	DriveInput.install(settings.controls, settings.buttons)
+	DriveInput.install(settings.controls, settings.buttons, gamepads)
 	var result := Prefs.save(settings)
 	banner.text = "" if result == OK else "Settings could not be saved."
 	apply_settings()
@@ -248,6 +268,9 @@ func save_preferences(updated: Dictionary) -> void:
 
 func _input(event: InputEvent) -> void:
 	if scene_menu == null:
+		return
+	if (event is InputEventJoypadButton or event is InputEventJoypadMotion) and not gamepads.has(event.device):
+		get_viewport().set_input_as_handled()
 		return
 	if scene_menu.consume_binding(event):
 		get_viewport().set_input_as_handled()
@@ -262,7 +285,6 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	if event.is_action_pressed("pause") and not event.is_echo() and (drive != null or calibration != null or scene_menu.page != "home"):
 		if calibration != null:
-			hardware.disarm()
 			close_wheel(false)
 		elif drive != null and not get_tree().paused:
 			pause_drive()

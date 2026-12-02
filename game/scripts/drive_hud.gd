@@ -48,8 +48,13 @@ func update_for(session: Node, delta: float) -> void:
 		return
 	plate.visible = not session.cockpit
 	note.text = session.message
-	if note.text.is_empty() and session.hardware.armed_id >= 0:
-		note.text = "Wheel force active · F8 stops output"
+	if note.text.is_empty():
+		if session.hardware.armed_id >= 0:
+			note.text = "Wheel force active · F8 stops output"
+		elif not session.hardware.feedback_issue.is_empty():
+			note.text = session.hardware.feedback_issue
+		elif session.hardware.feedback_requested():
+			note.text = session.hardware.status()
 	debug_readout.visible = session.debugging
 	cooldown -= delta
 	if cooldown > 0.0:
