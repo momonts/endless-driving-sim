@@ -1,8 +1,8 @@
 # Acceptance matrix
 
-These are the measured Cloud results and remaining release checks. Run `./scripts/test.sh` with Godot 4.7.2 and Rust 1.94.0. See the other testing files for details and conditions.
+These are the measured Cloud and GitHub Actions results and remaining release checks. Run `./scripts/test.sh` with Godot 4.7.2 and Rust 1.94.0. See the other testing files for details and conditions.
 
-| Test | Cloud evidence | Remaining acceptance |
+| Test | Automated evidence | Remaining acceptance |
 |---|---|---|
 | A01 Session and preferences | PASS. Three launch/pause/resume/end cycles, invalid seed, version fallback and round trip with no persisted seed. | Manual UI and input check on Windows. |
 | A02 Native driving | PASS. 120 Hz rigid-body acceleration, steering, braking, reverse, air and two-wheel curb tests. | Wider handling envelope on the reference PC. |
@@ -18,6 +18,6 @@ These are the measured Cloud results and remaining release checks. Run `./script
 | A12 Traffic | PASS for signal clearance, box obstruction, lane gap, connectors, density, and proxy stop. | Broader multi-agent congestion and long-run deadlock studies. |
 | A13 Time and wetness | PASS for daylight advance, pause freeze, rain wetness, drying and material grip effect. | Visually check headlights and rain visibility on Windows. |
 | A14 Visuals and audio | PASS for dashboard and wipers, mirror orientation and layer masking, controls for each feed, five original WAV streams and rendered day and rainy-night captures. | Listen on a real audio output and verify hardware renderer options. |
-| A15 Windows package | PASS for offline archive content, x64 PE and entry symbol inspection. | BLOCKED for clean Windows launch, input, settings and exit. |
+| A15 Windows package | PASS for offline archive content, x64 PE and entry symbol inspection, and headless driving from the exported EXE on a Windows runner. [Windows x64 build](https://github.com/momonts/endless-driving-sim/actions/runs/46831378228) | Graphical launch, input, settings and exit on the reference PC remain pending. |
 | A16 Performance | See [performance evidence](performance.md) for release scenario results and limits. | BLOCKED for target iGPU 1080p, 1% lows, and repeat Mobile comparison. |
 | A17 Endurance | PASS for 12 simulated minutes of offscreen highway driving with 22 rebases and zero unsafe samples. | BLOCKED for two actual hours on the reference Windows machine. |

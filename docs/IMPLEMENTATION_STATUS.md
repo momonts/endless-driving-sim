@@ -15,7 +15,7 @@ Base revision `84b9d6285c1eb61650ac5119f8a058cfea4bb6c8`. The current workspace 
 | M08 Environment | Day/night, weather transitions, wet grip and materials, rain, headlights and wipers | PASS for daytime advance, pause and wet/dry braking. Reference night visibility pending. |
 | M09 Experience | Original low-poly car and place assets, steering and dashboard, lamps, two cameras, three live mirrors and five generated sound loops | PASS for cockpit state, per-mirror options, audio resources and daytime and rainy-night captures. Physical audio and target renderer review pending. |
 | M10 Session and UI | Quick/New Drive, pause/resume, safe recovery, end/restart, display settings and input bindings | PASS for three session cycles, invalid input and preferences without world data. |
-| M11 Integration | Release performance runner, original asset license inventory, Windows packaging and repeatable checks | PASS for 13 Cloud release scenario runs and 12 simulated minutes of offscreen endurance. Clean Windows launch and target benchmarks BLOCKED. |
+| M11 Integration | Release performance runner, original asset license inventory, Windows packaging and repeatable checks | PASS for 13 Cloud release scenario runs and 12 simulated minutes of offscreen endurance. PASS for native Windows CI export and packaged headless launch. Target graphical play and benchmarks remain pending. |
 | M12 Closure | Source, test matrix, candidate build, manual hardware procedure and reproducible commands | Acceptance audit delivered. Final MVP release gates remain open. |
 
 ## Current checks and decisions
@@ -23,10 +23,10 @@ Base revision `84b9d6285c1eb61650ac5119f8a058cfea4bb6c8`. The current workspace 
 - `./scripts/test.sh` validates the native model plus the executable Godot fixtures. `cargo clippy --locked --all-targets -- -D warnings` passes in `native/`.
 - The full suite passed with 17 Rust tests and 12 Godot fixtures. A clean project import passed after registering the GDExtension at engine startup to avoid a Godot 4.7.2 cold-scan abort.
 - The 15 m/s braking fixture measured **13.13 m dry** and **15.08 m wet**. The road test reached (107.01 m, 65.62 m) through a generated right turn. See [vehicle results](testing/vehicle.md) and [world results](testing/world.md).
-- The Windows x64 export is reproducible with `./scripts/export-windows-cross.sh`. A ZIP of the exported EXE, PCK, SDL3 DLL and native DLL is under `dist/`. ZIP integrity, package checksums, x64 PE headers and the native entry point passed inspection. The ZIP used for the original Cloud verification had SHA-256 `a7af62d9f475b93b6fe153d8593da04435498377b8fa70da2ccc5ca1e30addc6`. The native Windows MSVC path is scripted and awaits execution on Windows.
+- The Windows x64 export is reproducible with `./scripts/export-windows-cross.sh`. A ZIP of the exported EXE, PCK, SDL3 DLL and native DLL is under `dist/`. ZIP integrity, package checksums, x64 PE headers and the native entry point passed inspection. The ZIP used for the original Cloud verification had SHA-256 `a7af62d9f475b93b6fe153d8593da04435498377b8fa70da2ccc5ca1e30addc6`. GitHub Actions verified the native MSVC build, the Windows test suite and a headless driving session from the exported EXE before uploading the ZIP. [Windows x64 build](https://github.com/momonts/endless-driving-sim/actions/runs/46831378228)
 - The most important engineering choices are in [decisions](decisions/003-streaming-and-rendering.md). The rendering target remains 1080p at 60 FPS with a 45 FPS 1% low on the reference system. See [performance evidence](testing/performance.md).
 - Trace requirement acceptance through [A01–A17](testing/acceptance.md). Scope still needing wider evidence includes render-rate handling, dense congestion and merges, high-speed collision response, audio listening and visual night visibility.
-- There is no real wheel or target Windows system attached. Use the low-force [reference procedure](testing/wheel.md) only with explicit consent. The reference wheel, clean Windows launch and two-hour target endurance remain blocked.
+- There is no real wheel or target Windows system attached. Use the low-force [reference procedure](testing/wheel.md) only with explicit consent. The reference wheel, graphical play on the target PC and two-hour target endurance remain blocked.
 
 ## Resume
 
