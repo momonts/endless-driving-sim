@@ -1,0 +1,9 @@
+/game/.godot/
+/game/native/*.so
+/game/native/*.dll
+/game/native/*.pdb
+/native/target/
+/dist/
+/benchmarks/results/
+/.core*
+/game/native/*.so.*

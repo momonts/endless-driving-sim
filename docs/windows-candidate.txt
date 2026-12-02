@@ -1,0 +1,18 @@
+Endless Driving Simulator — Windows x64 validation candidate
+
+Extract the ZIP to a directory and launch EndlessDriving.exe. Keep the PCK and
+both DLLs beside the executable. The Cloud build was exported and inspected
+on Linux. Windows launch, directional wheel behavior and target performance
+await validation on the reference machine.
+
+Quick Drive starts a random world. New Drive selects the seed, region, time,
+weather, transmission, assists and traffic. Settings control graphics and sound.
+
+W/S accelerate and brake. A/D steer. F/R/N select drive, reverse and neutral.
+Q/E shift in manual. Shift is clutch. Space is handbrake. C changes camera.
+L cycles lights. Comma/period select indicators. H toggles hazards.
+I toggles ignition. J is horn. K toggles wipers. Backspace recovers to road.
+Esc pauses. F3 shows diagnostics. F2 opens wheel setup. F8 stops force.
+
+Steering force starts disabled. Read WHEEL-VALIDATION.md before testing
+directional force on hardware.

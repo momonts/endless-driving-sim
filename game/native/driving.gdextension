@@ -1,0 +1,13 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = "4.7"
+reloadable = false
+
+[libraries]
+linux.debug.x86_64 = "res://native/libendless_driving_debug.so"
+linux.release.x86_64 = "res://native/libendless_driving.so"
+windows.debug.x86_64 = "res://native/endless_driving_debug.dll"
+windows.release.x86_64 = "res://native/endless_driving.dll"
+
+[dependencies]
+windows.x86_64 = { "res://native/SDL3.dll": "" }
